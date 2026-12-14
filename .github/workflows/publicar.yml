@@ -1,4 +1,4 @@
-name: Atualizar jornal e publicar
+name: Atualizar e publicar O Jornal do Saber
 
 on:
   push:
@@ -8,13 +8,12 @@ on:
   workflow_dispatch:
 
 permissions:
-  actions: read
   contents: read
   pages: write
   id-token: write
 
 concurrency:
-  group: "pages"
+  group: pages
   cancel-in-progress: true
 
 jobs:
@@ -26,25 +25,22 @@ jobs:
 
       - name: Preparar GitHub Pages
         uses: actions/configure-pages@v5
-        with:
-          enablement: true
 
       - name: Preparar Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.x"
 
-      - name: Montar pagina com noticias recentes
+      - name: Gerar e validar o jornal
         run: |
-          mkdir -p _site
-          python atualizar.py --output _site/index.html
-          cp -f biblioteca.html atlas.html fontes.html _site/
+          python atualizar.py --output-dir _site
+          python validar_site.py _site
 
-      - name: Enviar pagina para publicacao
+      - name: Enviar site para publicação
         uses: actions/upload-pages-artifact@v4
         with:
           path: _site
 
-      - name: Publicar site
+      - name: Publicar no GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4

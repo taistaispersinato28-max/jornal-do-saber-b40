@@ -1,20 +1,61 @@
-# O Jornal do Saber — edição leve para o Cat B40
+# O Jornal do Saber
 
-Jornal em HTML básico, sem imagens, sem JavaScript e sem bibliotecas externas. O gerador consulta feeds RSS de buscas do Google Notícias (`pt-BR`) e aceita apenas fontes de uma lista de domínios selecionados.
+Jornal digital de divulgação científica e aprendizagem, organizado em cadernos,
+matérias individuais, biblioteca permanente e Atlas em Texto. O site prioriza
+texto, links comuns e páginas leves: não depende de JavaScript, imagens,
+bibliotecas externas ou fontes remotas.
 
-## Publicação gratuita
+## Conteúdo
 
-1. Crie um repositório **público** no GitHub.
-2. Envie `index.html`, `atualizar.py`, `LEIA-ME.txt` e `.github/workflows/atualizar.yml` para a raiz do repositório.
-3. Em **Settings → Pages → Build and deployment → Source**, selecione **GitHub Actions**.
-4. A aba **Actions** mostra a primeira publicação. O endereço será `https://USUARIO.github.io/NOME-DO-REPOSITORIO/`.
+- Capa e seis cadernos: Astronomia e Espaço; Física e Universo; Biologia e
+  Vida; Terra e Clima; Saúde e Medicina; Tecnologia e Engenharia.
+- Páginas próprias para notícias, com fonte, data, resumo e link para a
+  publicação original.
+- Biblioteca com 18 leituras educativas permanentes.
+- Atlas em Texto com esquemas do Sistema Solar, ciclo da água, camadas da Terra
+  e caminho da luz em um telescópio.
+- Página de fontes e critérios editoriais.
 
-O fluxo é disparado ao enviar alterações, manualmente e de seis em seis horas. A hospedagem e os fluxos automáticos continuam sujeitos às regras e limites do GitHub. Ver `LEIA-ME.txt`.
+## Publicar no GitHub Pages
 
-## Testar ou gerar
+1. Envie os arquivos do repositório para a branch padrão.
+2. Em **Settings → Pages → Build and deployment**, selecione **GitHub Actions**
+   como fonte.
+3. Na aba **Actions**, execute manualmente **Atualizar e publicar O Jornal do
+   Saber** para a primeira publicação, se necessário.
 
-- A página inicial deste pacote contém manchetes de demonstração verificadas em 14/12/2026.
-- `python atualizar.py --demo --output index.html` recria a demonstração.
-- `python atualizar.py --output index.html` consulta os feeds RSS e gera a edição atual (requer acesso à internet).
+O fluxo gera e valida o site a cada alteração na branch `main`, quando iniciado
+manualmente e em horários agendados. A agenda pode atrasar conforme a
+disponibilidade do GitHub e dos feeds externos. O endereço será semelhante a
+`https://SEU-USUARIO.github.io/NOME-DO-REPOSITORIO/`.
 
-O código usa somente a biblioteca padrão do Python.
+## Gerar localmente
+
+Requer Python 3.10 ou superior; não há dependências externas.
+
+```bash
+python atualizar.py --offline --output-dir _site
+python validar_site.py _site
+```
+
+Para testar a navegação com chamadas fictícias, use `--demo`. A edição normal
+consulta feeds RSS temáticos em português brasileiro:
+
+```bash
+python atualizar.py --output-dir _site
+```
+
+## Critério editorial
+
+O gerador faz uma triagem inicial por domínio ou nome da fonte; essa lista não
+é um selo de infalibilidade. As páginas de notícia reproduzem somente o título
+e o resumo disponibilizados pelo feed, acrescentam contexto de leitura e
+apontam para a publicação original. O jornal não republica reportagens
+completas. Quando os feeds falham ou não há resultados aprovados, os cadernos
+continuam disponíveis e a biblioteca permanece acessível.
+
+## Acessibilidade e compatibilidade
+
+O HTML simples, sem scripts ou recursos externos, reduz o peso e facilita o
+uso em telas pequenas e navegadores limitados. Isso não garante compatibilidade
+com todo aparelho ou firmware; teste o endereço no dispositivo de destino.

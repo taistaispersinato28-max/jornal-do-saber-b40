@@ -1,324 +1,404 @@
 #!/usr/bin/env python3
-# JORNAL DO SABER - gerador RSS sem bibliotecas externas.
-# Converte buscas do Google Noticias em uma pagina HTML leve.
+"""Gera uma edição estática, leve e independente de JavaScript."""
 
 import argparse
+import datetime as dt
 import email.utils
 import html
-import os
 import re
-import sys
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
-from datetime import datetime, timezone
-from zoneinfo import ZoneInfo
+from pathlib import Path
 
-BASE = "https://news.google.com/rss/search"
-PARAMS = "hl=pt-BR&gl=BR&ceid=BR:pt-419"
-MAX_PER_SECTION = 6
-MAX_TOTAL = 24
-TIMEZONE = ZoneInfo("America/Sao_Paulo")
-
-SECTIONS = [
-    {
-        "id": "espaco",
-        "name": "ASTRONOMIA E ESPACO",
-        "file": "espaco-01.html",
-        "query": "astronomia OR astrofisica OR telescopio OR exoplaneta OR galaxia OR universo when:14d",
-        "domains": ["nasa.gov", "esa.int", "eso.org", "spacenews.com", "universetoday.com", "agencia.fapesp.br", "revistapesquisa.fapesp.br", "bbc.com", "reuters.com", "apnews.com", "phys.org"],
-        "search": "astronomia OR astrofisica OR telescopio OR exoplaneta",
-    },
-    {
-        "id": "fisica",
-        "name": "FISICA E UNIVERSO",
-        "file": "fisica-01.html",
-        "query": "fisica OR materia OR energia OR particula OR mecanica quantica OR cosmologia when:14d",
-        "domains": ["nasa.gov", "esa.int", "cern.ch", "nature.com", "science.org", "phys.org", "agencia.fapesp.br", "revistapesquisa.fapesp.br", "reuters.com", "bbc.com"],
-        "search": "fisica OR energia OR particulas OR universo",
-    },
-    {
-        "id": "vida",
-        "name": "BIOLOGIA E VIDA",
-        "file": "vida-01.html",
-        "query": "biologia OR genoma OR evolucao OR biodiversidade OR zoologia OR botânica when:14d",
-        "domains": ["agencia.fapesp.br", "revistapesquisa.fapesp.br", "fiocruz.br", "nature.com", "science.org", "phys.org", "reuters.com", "apnews.com", "bbc.com", "nationalgeographic.com"],
-        "search": "biologia OR genoma OR biodiversidade OR evolucao",
-    },
-    {
-        "id": "terra",
-        "name": "TERRA E CLIMA",
-        "file": "terra-01.html",
-        "query": "clima OR aquecimento global OR oceano OR geologia OR meio ambiente OR desmatamento when:14d",
-        "domains": ["agencia.fapesp.br", "revistapesquisa.fapesp.br", "nature.com", "science.org", "reuters.com", "apnews.com", "bbc.com", "nationalgeographic.com", "smithsonianmag.com", "phys.org"],
-        "search": "clima OR oceano OR meio ambiente OR geologia",
-    },
-    {
-        "id": "saude",
-        "name": "SAUDE E MEDICINA",
-        "file": "saude-01.html",
-        "query": "saude OR medicina OR vacina OR epidemiologia OR hospital OR pesquisa medica when:14d",
-        "domains": ["agencia.fapesp.br", "revistapesquisa.fapesp.br", "fiocruz.br", "nature.com", "science.org", "reuters.com", "apnews.com", "bbc.com", "who.int", "gov.br"],
-        "search": "saude OR medicina OR vacina OR epidemiologia",
-    },
-    {
-        "id": "tecnologia",
-        "name": "TECNOLOGIA E ENGENHARIA",
-        "file": "tecnologia-01.html",
-        "query": "tecnologia OR inteligencia artificial OR robotica OR inovacao cientifica OR computacao when:14d",
-        "domains": ["agencia.fapesp.br", "revistapesquisa.fapesp.br", "nature.com", "science.org", "reuters.com", "apnews.com", "bbc.com", "technologyreview.com", "mit.edu", "phys.org"],
-        "search": "tecnologia OR inteligencia artificial OR robotica OR inovacao",
-    },
+CATEGORIES = [
+    ("espaco", "ASTRONOMIA E ESPAÇO", [
+        "astronomia OR astrofísica OR exoplaneta OR telescópio OR NASA OR ESA",
+        "Lua OR Marte OR buraco negro OR galáxia OR cosmologia",
+        "missão espacial OR foguete OR satélite OR observatório",
+    ]),
+    ("fisica", "FÍSICA E UNIVERSO", [
+        "física OR partículas OR matéria escura OR energia escura",
+        "quântica OR ondas gravitacionais OR relatividade",
+        "Sol OR estrela OR supernova OR sistema solar",
+    ]),
+    ("vida", "BIOLOGIA E VIDA", [
+        "biologia OR evolução OR genética OR biodiversidade",
+        "animais OR plantas OR ecologia OR microbiologia",
+        "oceanos OR vida marinha OR paleontologia",
+    ]),
+    ("terra", "TERRA E CLIMA", [
+        "clima OR geologia OR vulcão OR terremoto",
+        "oceanografia OR floresta OR conservação OR mudanças climáticas",
+        "meio ambiente OR água OR solo OR atmosfera",
+    ]),
+    ("saude", "SAÚDE E MEDICINA", [
+        "saúde pública OR medicina OR epidemiologia",
+        "neurociência OR cérebro OR sono OR comportamento",
+        "vacina OR pesquisa clínica OR células OR microbioma",
+    ]),
+    ("tecnologia", "TECNOLOGIA E ENGENHARIA", [
+        "robótica OR inteligência artificial OR computação",
+        "engenharia OR energia OR materiais OR nanotecnologia",
+        "arqueologia OR história da ciência OR inovação",
+    ]),
 ]
 
-# Fontes com dominio verificavel. O RSS do Google News informa o dominio
-# original no atributo url da etiqueta <source>.
-ALIASES = {
-    "agencia fapesp": "agencia.fapesp.br",
-    "pesquisa fapesp": "revistapesquisa.fapesp.br",
-    "nasa": "nasa.gov",
-    "esa": "esa.int",
-    "european space agency": "esa.int",
-    "eso": "eso.org",
-    "european southern observatory": "eso.org",
-    "reuters": "reuters.com",
-    "associated press": "apnews.com",
-    "ap news": "apnews.com",
-    "bbc": "bbc.com",
-    "bbc news": "bbc.com",
-    "nature": "nature.com",
-    "science": "science.org",
-    "fiocruz": "fiocruz.br",
-    "phys.org": "phys.org",
-    "space news": "spacenews.com",
-    "universe today": "universetoday.com",
-    "the conversation": "theconversation.com",
-    "national geographic": "nationalgeographic.com",
-    "smithsonian magazine": "smithsonianmag.com",
-    "mit news": "mit.edu",
-    "mit": "mit.edu",
-    "mit technology review": "technologyreview.com",
-}
+DOMAINS = set("""
+agencia.fapesp.br revistapesquisa.fapesp.br fapesp.br nasa.gov science.nasa.gov
+esa.int eso.org jpl.nasa.gov noirlab.edu stsci.edu nsf.gov energy.gov noaa.gov
+usgs.gov nist.gov nih.gov ncbi.nlm.nih.gov nature.com science.org
+scientificamerican.com phys.org eurekalert.org sciencedaily.com space.com
+skyandtelescope.com astronomy.com astronomy.org.br sbfisica.org.br sbpcnet.org.br
+jornaldaciencia.org.br agencia.fiocruz.br fiocruz.br butantan.gov.br gov.br
+mcti.gov.br inpe.br usp.br jornal.usp.br unicamp.br ufrj.br ufmg.br ufrgs.br
+unesp.br ufscar.br ufpr.br ufrn.br ufpe.br ufba.br noticias.up.pt publico.pt
+observador.pt rtp.pt bbc.com bbc.co.uk reuters.com apnews.com theguardian.com
+theconversation.com pnas.org cell.com sciencemag.org scientificreports.com
+frontiersin.org plos.org plosone.org arxiv.org royalsocietypublishing.org
+newscientist.com livescience.com technologynetworks.com medicalxpress.com
+health.harvard.edu who.int paho.org un.org unep.org wmo.int ipcc.ch iucn.org
+mongabay.com carbonbrief.org climate.nasa.gov climate.gov ocean.si.edu
+smithsonianmag.com smithsonian.com amnh.org nhm.ac.uk si.edu britannica.com
+archaeology.org nationalacademies.org ieee.org spectrum.ieee.org acm.org
+technologyreview.com wired.com arstechnica.com theverge.com mit.edu harvard.edu
+stanford.edu berkeley.edu ox.ac.uk cam.ac.uk imperial.ac.uk ethz.ch
+""".split())
 
-# Manchetes iniciais reais para a primeira visualizacao do jornal.
-# Ao publicar, o fluxo automatico substitui esta edicao por noticias do RSS.
-DEMO = {
-    "espaco": [
-        ("Das vizinhanças às profundezas, Roman revela novas vistas do Universo", "Folha de S.Paulo", "07/12/2026", "https://www1.folha.uol.com.br/ciencia/2026/12/das-vizinhancas-as-profundezas-roman-revela-novas-vistas-do-universo.shtml"),
-        ("Descobertas e eventos que marcaram a ciência em 2026", "Revista Pesquisa FAPESP", "01/12/2026", "https://revistapesquisa.fapesp.br/descobertas-e-eventos-que-marcaram-a-ciencia-em-2026/"),
-    ],
-    "ciencia": [
-        ("Nanopartículas potencializam ação da própolis vermelha contra células tumorais", "Agência FAPESP", "14/12/2026", "https://agencia.fapesp.br/nanoparticulas-potencializam-acao-da-propolis-vermelha-contra-celulas-tumorais/59810"),
-        ("Indígenas da Amazônia pré-colonial preparavam pães e usavam uma padaria subterrânea", "Agência FAPESP", "11/12/2026", "https://agencia.fapesp.br/indigenas-da-amazonia-pre-colonial-preparavam-paes-e-usavam-padaria-subterranea-para-estoca-los/59803"),
-        ("Pesquisa com roedor subterrâneo investiga mudanças no ciclo de sono", "Agência FAPESP", "11/12/2026", "https://agencia.fapesp.br/pesquisa-com-roedor-subterraneo-pode-ajudar-a-entender-o-que-acontece-com-pessoas-que-trocam-o-dia-pela-noite/59802"),
-    ],
-    "natureza": [
-        ("Nova abordagem aponta áreas prioritárias para adaptação climática na Baixada Santista", "Agência FAPESP", "14/12/2026", "https://agencia.fapesp.br/nova-abordagem-aponta-areas-prioritarias-para-adaptacao-climatica-na-baixada-santista/59809"),
-        ("Na Amazônia, cultivo orgânico em meio à floresta favorece o solo e muda o perfil nutricional de frutas", "Agência FAPESP", "10/12/2026", "https://agencia.fapesp.br/na-amazonia-cultivo-organico-em-meio-a-floresta-favorece-o-solo-e-muda-perfil-nutricional-de-frutas/59796"),
-    ],
-    "tecnologia": [
-        ("Método ajusta o comportamento de IAs sem exigir novo treinamento", "Agência FAPESP", "03/12/2026", "https://agencia.fapesp.br/metodo-ajusta-o-comportamento-de-ias-sem-exigir-novo-treinamento/59740"),
-        ("Impacto da inteligência artificial na matemática é destaque de dezembro", "Agência FAPESP", "08/12/2026", "https://agencia.fapesp.br/impacto-da-ia-na-matematica-e-destaque-de-dezembro-da-revista-pesquisa-fapesp/59773"),
-    ],
-}
+PUBLISHER_TERMS = (
+    "fapesp", "nasa", "esa", "eso", "fiocruz", "usp", "unesp", "unicamp",
+    "reuters", "bbc", "nature", "science", "noaa", "usgs", "mit", "harvard",
+    "the conversation", "jornal da ciência", "nsf", "nih", "who", "oms",
+    "paho", "smithsonian", "inpe", "butantan", "sbpc", "universidade",
+    "scientific american", "eurekalert", "phys.org",
+)
 
-MONTHS = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"]
-WEEKDAYS = ["segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado", "domingo"]
+LIBRARY = [
+    ("Como sabemos a idade do Universo",
+     "A idade cósmica não vem de um relógio único. Astrônomos combinam a expansão observada das galáxias, a radiação cósmica de fundo e outras evidências com modelos testáveis. No modelo cosmológico padrão, os dados apontam para cerca de 13,8 bilhões de anos. Esse número é uma estimativa, não uma observação direta do instante inicial; novas medições podem ajustar os parâmetros e revelar diferenças entre métodos."),
+    ("O que existe dentro de um buraco negro",
+     "O horizonte de eventos é uma fronteira causal: depois de cruzá-la, nada consegue enviar um sinal de volta a um observador distante. Não é uma parede material. A matéria que cai pode brilhar num disco quente antes de atravessar o horizonte. A relatividade geral prevê uma singularidade no centro, mas isso também indica que ainda falta uma teoria para descrever plenamente essas condições extremas."),
+    ("Como nascem as estrelas",
+     "Estrelas se formam quando regiões densas de nuvens de gás e poeira colapsam pela gravidade. O material aquece e forma uma protoestrela; quando o núcleo fica quente o bastante, a fusão de hidrogênio libera energia. A massa inicial determina quanto tempo a estrela vive e seu destino. Estrelas também produzem elementos que depois se espalham pelo espaço e participam da formação de novos sistemas."),
+    ("Exoplanetas: mundos fora do Sistema Solar",
+     "Exoplanetas orbitam outras estrelas. O método do trânsito mede pequenas quedas no brilho quando um planeta passa diante da estrela; a velocidade radial detecta o movimento que a gravidade do planeta provoca nela. A zona habitável indica condições possíveis para água líquida, não a presença de vida. Atmosferas, atividade estelar e geologia também importam, e sinais químicos exigem explicações alternativas cuidadosamente testadas."),
+    ("Por que o céu é escuro à noite",
+     "Num Universo eterno, estático e uniformemente cheio de estrelas, toda direção terminaria numa superfície estelar e o céu seria brilhante. Mas o Universo tem idade finita e se expande: parte da luz ainda não chegou e a luz antiga é esticada para comprimentos de onda menos energéticos. O céu também não é totalmente vazio: há radiação cósmica de fundo e brilho difuso fora da faixa visível."),
+    ("A vida escondida nos oceanos profundos",
+     "Em fontes hidrotermais, microrganismos obtêm energia de reações químicas em vez de depender da luz solar. Eles sustentam comunidades de animais adaptados à escuridão, à pressão e a mudanças de temperatura. Esses ecossistemas mostram que a fotossíntese não é a única base possível para a vida e ajudam a formular perguntas sobre oceanos subterrâneos em luas como Europa e Encélado."),
+    ("Como funciona o sistema imunológico",
+     "A imunidade inata responde rapidamente com barreiras, células e sinais inflamatórios. A imunidade adaptativa reconhece alvos específicos: linfócitos B produzem anticorpos e linfócitos T coordenam respostas ou destroem células infectadas. Células de memória podem acelerar respostas futuras. Vacinas treinam esse reconhecimento sem exigir que a pessoa enfrente a doença em sua forma mais perigosa, embora nenhuma proteção seja absoluta."),
+    ("O que é inteligência artificial",
+     "Inteligência artificial reúne técnicas para tarefas como reconhecer padrões, prever resultados e produzir linguagem. Muitos modelos ajustam parâmetros durante o treinamento e aplicam o que aprenderam a novos dados. Isso não significa consciência nem compreensão perfeita: sistemas podem errar com confiança, refletir vieses ou inventar informações. Avaliar dados, limites e taxas de erro é essencial, sobretudo em decisões de alto risco."),
+    ("Por que os continentes se movem",
+     "A litosfera está dividida em placas que se deslocam alguns centímetros por ano sobre regiões mais deformáveis do manto. Onde placas se afastam, pode surgir crosta; onde convergem, uma pode mergulhar sob a outra; onde deslizam lateralmente, podem acumular tensão e gerar terremotos. A tectônica explica padrões de vulcões, montanhas e sismos e mostra que os mapas atuais são retratos temporários."),
+    ("Como os fósseis contam a história da vida",
+     "Fósseis preservam restos, marcas ou outras evidências de organismos antigos, mas a fossilização é rara e favorece certos ambientes e organismos. Camadas de rocha e métodos de datação ajudam a estabelecer idades. Pegadas, pólen e microfósseis revelam comportamentos e ecossistemas. Como o registro é incompleto, paleontólogos comparam evidências de diferentes lugares; a evolução é uma árvore ramificada, não uma escada."),
+    ("O que sabemos sobre matéria escura",
+     "A matéria escura é inferida por efeitos gravitacionais, como a rotação de galáxias e a lente gravitacional. Ela não é a mesma coisa que energia escura, associada à expansão acelerada do Universo. Experimentos procuram possíveis partículas, mas nenhuma detecção confirmou sua identidade. A evidência gravitacional é forte; a natureza fundamental dessa matéria continua em aberto."),
+    ("A água da Terra é um sistema em movimento",
+     "A água circula entre oceanos, atmosfera, rios, solo, geleiras e seres vivos. O Sol impulsiona evaporação e transpiração; o vapor condensa, precipita e retorna à superfície, enquanto a gravidade conduz o escoamento. A maior parte da água é salgada e a água doce acessível é distribuída de forma desigual. Poluição, urbanização e mudanças climáticas alteram sua qualidade e disponibilidade."),
+    ("Como telescópios enxergam o invisível",
+     "Telescópios observam muito além da luz visível. Ondas de rádio, infravermelho, ultravioleta e raios X revelam fenômenos diferentes, e a atmosfera bloqueia algumas faixas. Por isso, certos instrumentos operam no espaço. Imagens coloridas podem atribuir cores visíveis a comprimentos de onda que os olhos não enxergam; para interpretá-las, é importante saber qual instrumento e processamento foram usados."),
+    ("A origem dos elementos químicos",
+     "Grande parte do hidrogênio e do hélio surgiu nos primeiros minutos do Universo. Estrelas produziram elementos mais pesados por fusão e outros processos; eventos ricos em nêutrons também formam elementos ainda mais pesados. Estrelas espalham esses materiais ao perder camadas ou explodir. O cálcio dos ossos e o ferro do sangue têm uma história cósmica anterior ao nascimento do Sol."),
+    ("Por que a biodiversidade importa",
+     "Biodiversidade inclui diversidade genética, de espécies e de ecossistemas. Ela participa de processos como polinização, formação do solo e purificação da água, mas não torna ecossistemas imunes a impactos extremos. Perda de habitat, poluição, exploração excessiva e mudanças climáticas pressionam a vida. Conservação duradoura combina pesquisa, proteção de habitats, restauração e participação das comunidades locais."),
+    ("O que é uma onda gravitacional",
+     "Ondas gravitacionais são perturbações do espaço-tempo produzidas por eventos como a fusão de buracos negros. Ao passarem pela Terra, alteram distâncias de forma minúscula. Interferômetros medem essas mudanças comparando feixes de laser. A detecção abriu uma nova forma de observar o Universo e, em alguns eventos, combinar sinais gravitacionais com observações de luz."),
+    ("Como a memória funciona no cérebro",
+     "A memória envolve sistemas e redes diferentes, não um arquivo único. Aprender altera a eficácia de conexões entre neurônios; sono, atenção e repetição influenciam a consolidação. Lembrar é reconstrutivo, então recordações podem mudar com novas informações e contexto. Evocar ativamente o que se estudou e espaçar revisões costuma ajudar mais do que apenas reler passivamente."),
+    ("A busca por vida fora da Terra",
+     "Marte preserva sinais de ambientes antigos, e luas como Europa e Encélado podem abrigar oceanos sob o gelo. Telescópios também estudam atmosferas de exoplanetas. Uma possível bioassinatura pode ter origem não biológica, por isso uma descoberta exigiria evidências independentes e repetidas. Até hoje não há confirmação científica de vida fora da Terra."),
+]
 
 
-def local_now():
-    return datetime.now(TIMEZONE)
+def escape(value):
+    return html.escape(str(value or ""), quote=True)
 
 
-def date_label(dt=None):
-    dt = dt or local_now()
-    return f"{WEEKDAYS[dt.weekday()]}, {dt.day} de {MONTHS[dt.month - 1]} de {dt.year}"
+def clean(value):
+    value = re.sub(r"<[^>]*>", " ", value or "")
+    return re.sub(r"\s+", " ", html.unescape(value)).strip()
 
 
-def article_date(value):
-    if not value:
-        return "data nao informada", None
+def page(title, body):
+    return f"""<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="O Jornal do Saber: ciência, conhecimento e educação em páginas leves.">
+<title>{escape(title)} - O Jornal do Saber</title>
+</head>
+<body bgcolor="#F4EEDC" text="#211B13" link="#173D59" vlink="#60435A">
+<center><font face="Georgia,Times New Roman" size="+2"><b>O JORNAL DO SABER</b></font><br>
+<font size="2">CIÊNCIA | ESPAÇO | NATUREZA | SAÚDE | TECNOLOGIA</font></center>
+<hr color="#59452E" size="3">
+{body}
+<hr color="#59452E">
+<center><font size="2"><a href="index.html">CAPA</a> |
+<a href="biblioteca.html">BIBLIOTECA</a> |
+<a href="atlas.html">ATLAS</a> |
+<a href="fontes.html">FONTES</a></font></center>
+</body>
+</html>
+"""
+
+
+def published_timestamp(date_text):
     try:
-        dt = email.utils.parsedate_to_datetime(value)
-        if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=timezone.utc)
-        dt = dt.astimezone(TIMEZONE)
-        return dt.strftime("%d/%m/%Y"), dt
-    except Exception:
-        return "data nao informada", None
+        value = email.utils.parsedate_to_datetime(date_text)
+        if value.tzinfo is None:
+            value = value.replace(tzinfo=dt.timezone.utc)
+        return value.timestamp()
+    except (TypeError, ValueError, OverflowError):
+        return 0
 
 
-def clean_text(value):
-    value = re.sub(r"<[^>]+>", " ", value or "")
-    value = html.unescape(value)
-    return re.sub(r"\s+", " ", value).strip()
+def allowed_source(name, source_url):
+    host = (urllib.parse.urlsplit(source_url).hostname or "").lower().strip(".")
+    if any(host == domain or host.endswith("." + domain) for domain in DOMAINS):
+        return True
+    name = name.casefold()
+    return any(term in name for term in PUBLISHER_TERMS)
 
 
-def host_allowed(host, allowed):
-    if not host:
-        return False
-    host = host.lower().split(":", 1)[0].strip(".")
-    return any(host == d or host.endswith("." + d) for d in allowed)
+def fetch_feed(query):
+    url = "https://news.google.com/rss/search?" + urllib.parse.urlencode({
+        "q": query + " when:30d",
+        "hl": "pt-BR",
+        "gl": "BR",
+        "ceid": "BR:pt-419",
+    })
+    request = urllib.request.Request(url, headers={
+        "User-Agent": "O-Jornal-do-Saber/4.0 (leitor RSS educativo)",
+        "Accept": "application/rss+xml, application/xml, text/xml, */*",
+    })
+    with urllib.request.urlopen(request, timeout=18) as response:
+        root = ET.fromstring(response.read(1_500_000))
 
-
-def identify_source(item):
-    source_el = item.find("source")
-    source_name = clean_text(source_el.text if source_el is not None else "") or "Fonte nao identificada"
-    source_url = source_el.attrib.get("url", "") if source_el is not None else ""
-    host = urllib.parse.urlparse(source_url).hostname or ""
-    if not host:
-        key = source_name.lower().strip()
-        host = ALIASES.get(key, "")
-    return source_name, host
-
-
-def fetch_section(section):
-    q = section["query"]
-    url = BASE + "?" + urllib.parse.urlencode({"q": q, "hl": "pt-BR", "gl": "BR", "ceid": "BR:pt-419"})
-    request = urllib.request.Request(url, headers={"User-Agent": "JornalDoSaber/1.0 (RSS reader; text-only)"})
-    with urllib.request.urlopen(request, timeout=22) as response:
-        raw = response.read(1_500_000)
-    root = ET.fromstring(raw)
-    out = []
-    for item in root.findall(".//item"):
-        title = clean_text(item.findtext("title", ""))
-        link = clean_text(item.findtext("link", ""))
-        pub = item.findtext("pubDate", "")
-        source_name, source_host = identify_source(item)
-        if not title or not link or not link.startswith("https://"):
+    items = []
+    for node in root.findall(".//item"):
+        title = clean(node.findtext("title"))
+        link = (node.findtext("link") or "").strip()
+        description = clean(node.findtext("description"))
+        date = clean(node.findtext("pubDate"))
+        source = node.find("source")
+        source_name = clean(source.text if source is not None else "")
+        source_url = source.attrib.get("url", "") if source is not None else ""
+        if not title or not link or urllib.parse.urlsplit(link).scheme != "https":
             continue
-        if not host_allowed(source_host, section["domains"]):
+        if not allowed_source(source_name, source_url):
             continue
-        if title.lower().startswith("google noticias"):
-            continue
-        date_text, parsed = article_date(pub)
-        out.append({"title": title, "source": source_name, "date": date_text, "dt": parsed, "url": link, "key": re.sub(r"[^a-z0-9]+", "", title.lower())})
-    out.sort(key=lambda x: x["dt"] or datetime.min.replace(tzinfo=timezone.utc), reverse=True)
-    return out[:MAX_PER_SECTION]
+        items.append({
+            "title": title,
+            "link": link,
+            "description": description,
+            "date": date or "Data não informada",
+            "source": source_name or "Fonte não identificada",
+        })
+    return items
 
 
-def render(items_by_section, updated=None, demo=False):
-    updated = updated or local_now()
-    stamp = updated.strftime("%d/%m/%Y %H:%M")
-    parts = [
-        '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8">',
-        '<meta name="viewport" content="width=device-width,initial-scale=1">',
-        '<title>Capa - O Jornal do Saber</title></head>',
-        '<body bgcolor="#F4EEDC" text="#211B13" link="#173D59" vlink="#60435A">',
-        '<center><font face="Georgia,Times New Roman" size="+2"><b>O JORNAL DO SABER</b></font>',
-        '<br><font size="2">ASTRONOMIA - CIENCIA - NATUREZA - TECNOLOGIA</font></center>',
-        '<hr color="#59452E" size="3">',
-        f'<p><b>EDICAO DIGITAL | {stamp}</b><br>Jornal leve para telas pequenas.',
-        ' Sem fotografias, scripts ou animacoes.</p>',
-        '<p><b>SUMARIO</b><br>',
-    ]
-    for section in SECTIONS:
-        count = len(items_by_section.get(section["id"], []))
-        parts.append(
-            f'<a href="{section["file"]}">{section["name"]}</a> ({count})<br>'
-        )
-    parts.append(
-        '<a href="biblioteca.html">BIBLIOTECA DE LEITURA</a><br>'
-        '<a href="atlas.html">ATLAS EM TEXTO</a><br>'
-        '<a href="fontes.html">FONTES E METODO</a></p>'
-    )
-    parts.append('<hr><p><b>DESTAQUES DA EDICAO</b><br>')
-    parts.append(
-        'Escolha um caderno no sumario. Cada noticia abre uma pagina propria, '
-        'com resumo do feed, explicacao de contexto e link para a reportagem original.</p>'
-    )
-    parts.append(
-        '<hr color="#59452E"><center><font size="2">'
-        '<a href="index.html">CAPA</a> | <a href="biblioteca.html">BIBLIOTECA</a> '
-        '| <a href="fontes.html">FONTES</a></font></center></body></html>'
-    )
-    return "\n".join(parts) + "\n"
-
-
-def render_section(section, entries, updated=None):
-    updated = updated or local_now()
-    stamp = updated.strftime("%d/%m/%Y %H:%M")
-    parts = [
-        '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8">',
-        '<meta name="viewport" content="width=device-width,initial-scale=1">',
-        f'<title>{html.escape(section["name"])} - O Jornal do Saber</title></head>',
-        '<body bgcolor="#F4EEDC" text="#211B13" link="#173D59" vlink="#60435A">',
-        f'<center><font face="Georgia,Times New Roman" size="+2"><b>{html.escape(section["name"])}</b></font></center>',
-        '<hr color="#59452E" size="3">',
-        f'<p><b>EDICAO DIGITAL | {stamp}</b></p>',
-    ]
-    if not entries:
-        parts.append('<p>Nenhuma manchete foi encontrada nesta edicao.</p>')
-    else:
-        for entry in entries:
-            title = html.escape(entry["title"])
-            url = html.escape(entry["url"], quote=True)
-            source = html.escape(entry["source"])
-            date = html.escape(entry["date"])
-            parts.append(
-                '<p><font face="Georgia,Times New Roman" size="+1"><b>'
-                f'<a href="{url}">{title}</a></b></font><br>'
-                f'<font size="2">{source} | {date}</font></p>'
-            )
-    parts.append(
-        '<hr><center><font size="2"><a href="index.html">CAPA</a> '
-        '| <a href="biblioteca.html">BIBLIOTECA</a> '
-        '| <a href="fontes.html">FONTES</a></font></center></body></html>'
-    )
-    return "\n".join(parts) + "\n"
-
-
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--output", default="index.html")
-    parser.add_argument("--demo", action="store_true", help="gera a primeira edicao de exemplo")
-    args = parser.parse_args()
-
-    if args.demo:
-        sections = {}
-        for sid, entries in DEMO.items():
-            sections[sid] = [
-                {"title": t, "source": s, "date": d, "url": u}
-                for (t, s, d, u) in entries
-            ]
-        page = render(sections, demo=True)
-    else:
-        sections = {}
+def news_build():
+    for slug, label, queries in CATEGORIES:
+        found = []
         seen = set()
-        errors = []
-        for section in SECTIONS:
+        for query in queries:
             try:
-                entries = fetch_section(section)
-                unique = []
-                for entry in entries:
-                    if entry["key"] in seen:
-                        continue
-                    seen.add(entry["key"])
-                    unique.append(entry)
-                    if len(unique) >= MAX_PER_SECTION:
-                        break
-                sections[section["id"]] = unique
-            except Exception as exc:
-                errors.append(section["name"] + ": " + str(exc))
-                sections[section["id"]] = []
-        total = sum(len(v) for v in sections.values())
-        if total == 0:
-            print("Aviso: nenhum item RSS foi obtido; sera publicada uma pagina de aviso.", file=sys.stderr)
-        page = render(sections, demo=False)
-        if errors:
-            print("Avisos RSS: " + " | ".join(errors), file=sys.stderr)
+                results = fetch_feed(query)
+            except Exception as error:
+                print(f"Feed indisponível ({slug}): {str(error)[:140]}")
+                continue
+            for item in results:
+                key = re.sub(r"\W+", " ", item["title"].casefold()).strip()
+                if key and key not in seen:
+                    seen.add(key)
+                    found.append(item)
+        found.sort(key=lambda item: published_timestamp(item["date"]), reverse=True)
+        yield slug, label, found[:36]
 
-    output_dir = os.path.dirname(os.path.abspath(args.output))
-    os.makedirs(output_dir, exist_ok=True)
-    with open(args.output, "w", encoding="utf-8", newline="\n") as f:
-        f.write(page)
-    for section in SECTIONS:
-        section_output = os.path.join(output_dir, section["file"])
-        section_page = render_section(section, sections.get(section["id"], []))
-        with open(section_output, "w", encoding="utf-8", newline="\n") as f:
-            f.write(section_page)
-    print(f"Pagina criada: {args.output} ({len(page.encode('utf-8'))} bytes)")
+
+def local_time_text():
+    try:
+        from zoneinfo import ZoneInfo
+        now = dt.datetime.now(ZoneInfo("America/Sao_Paulo"))
+    except ImportError:
+        now = dt.datetime.now(dt.timezone.utc).astimezone()
+    return now.strftime("%d/%m/%Y às %H:%M")
+
+
+def write_site(output_dir, offline=False, demo=False):
+    output = Path(output_dir)
+    output.mkdir(parents=True, exist_ok=True)
+    for old_page in output.glob("*.html"):
+        old_page.unlink()
+    (output / ".nojekyll").write_text("", encoding="utf-8")
+
+    if demo:
+        categories = [
+            (slug, label, [{
+                "title": f"Chamada demonstrativa: {label.lower()}",
+                "link": "https://news.google.com/",
+                "description": "Exemplo fictício para testar a navegação; não é uma notícia real.",
+                "date": "Demonstração",
+                "source": "Demonstração",
+            }])
+            for slug, label, _ in CATEGORIES
+        ]
+    elif offline:
+        categories = [(slug, label, []) for slug, label, _ in CATEGORIES]
+    else:
+        categories = list(news_build())
+
+    total_news = sum(len(items) for _, _, items in categories)
+    cover = [
+        f"<p><b>EDIÇÃO DIGITAL | {escape(local_time_text())}</b><br>",
+        "Um jornal para acompanhar descobertas, compreender fenômenos e aprender algo novo.</p>",
+        "<p><b>UMA PUBLICAÇÃO PARA APRENDER</b><br>",
+        "Notícias em cadernos, matérias em páginas próprias, textos permanentes e esquemas em texto. ",
+        "Navegação simples, sem imagens pesadas, scripts ou fontes externas.</p>",
+        "<p><b>SUMÁRIO DOS CADERNOS</b><br>",
+    ]
+    for slug, label, items in categories:
+        cover.append(f'<a href="{slug}-caderno-01.html">{escape(label)}</a> ({len(items)} matérias)<br>')
+    cover.extend([
+        '<a href="biblioteca.html">BIBLIOTECA PERMANENTE</a><br>',
+        '<a href="atlas.html">ATLAS EM TEXTO</a><br>',
+        '<a href="fontes.html">FONTES E CRITÉRIOS EDITORIAIS</a></p>',
+        f"<hr><p><b>DESTAQUES DA EDIÇÃO</b><br>Esta edição reúne {total_news} manchetes. ",
+        "Cada notícia abre uma página própria com resumo, contexto e link para a publicação original.</p>",
+        "<p><b>COMO LER</b><br>Escolha um caderno ou consulte a biblioteca e o atlas, ",
+        "que permanecem disponíveis mesmo quando as notícias mudam.</p>",
+    ])
+    (output / "index.html").write_text(page("Capa", "".join(cover)), encoding="utf-8")
+
+    for slug, label, items in categories:
+        chunks = [items[i:i + 12] for i in range(0, len(items), 12)] or [[]]
+        for page_number, chunk in enumerate(chunks, 1):
+            filename = f"{slug}-caderno-{page_number:02d}.html"
+            body = [
+                f"<p><b>{escape(label)}</b><br>Página {page_number} de {len(chunks)} | ",
+                f"{len(items)} matérias nesta seção</p><hr>",
+            ]
+            if not items:
+                body.append(
+                    "<p>Nenhuma manchete aprovada chegou nesta atualização. "
+                    "Tente novamente mais tarde; a biblioteca e o atlas continuam disponíveis.</p>"
+                )
+            for offset, item in enumerate(chunk, 1):
+                story_number = (page_number - 1) * 12 + offset
+                article_file = f"materia-{slug}-{story_number:03d}.html"
+                body.extend([
+                    f'<p><font size="+1"><b><a href="{article_file}">{escape(item["title"])}</a></b></font><br>',
+                    f'<font size="2">{escape(item["source"])} | {escape(item["date"])}</font></p>',
+                    f'<p>{escape(item["description"][:280])}</p><hr color="#C9BDA3">',
+                ])
+                article = (
+                    f"<p><b>{escape(label)} | NOTÍCIA {story_number}</b></p><hr>"
+                    f'<font face="Georgia,Times New Roman" size="+2"><b>{escape(item["title"])}</b></font>'
+                    f'<p><font size="2">Fonte indicada pelo feed: {escape(item["source"])}<br>'
+                    f'Data informada pelo feed: {escape(item["date"])}</font></p><hr>'
+                    "<p><b>O QUE FOI PUBLICADO</b></p>"
+                    f'<p>{escape(item["description"] or "O feed não forneceu um resumo.")}</p>'
+                    "<p><b>PARA ENTENDER</b><br>Este resumo foi fornecido pelo feed e não substitui a reportagem. "
+                    "Consulte a publicação original para conhecer métodos, dados e referências.</p>"
+                    f'<p><a href="{escape(item["link"])}">Abrir publicação original</a></p>'
+                    f'<p><a href="{filename}">Voltar ao caderno</a></p>'
+                )
+                (output / article_file).write_text(page("Notícia", article), encoding="utf-8")
+            body.append("<p><b>PÁGINAS DO CADERNO</b><br>")
+            for page_index in range(1, len(chunks) + 1):
+                body.append(f'<a href="{slug}-caderno-{page_index:02d}.html">[{page_index}]</a> ')
+            body.append('</p><p><a href="index.html">Voltar à capa</a></p>')
+            (output / filename).write_text(page(label, "".join(body)), encoding="utf-8")
+
+    library_index = [
+        "<p><b>BIBLIOTECA PERMANENTE</b><br>Textos para compreender ideias científicas além das notícias.</p><hr>"
+    ]
+    for number, (title, content) in enumerate(LIBRARY, 1):
+        chapter_file = f"leitura-{number:02d}.html"
+        library_index.append(
+            f'<p><font size="+1"><b><a href="{chapter_file}">{number:02d}. {escape(title)}</a></b></font></p>'
+        )
+        chapter = (
+            f"<p><b>BIBLIOTECA | CAPÍTULO {number:02d}</b></p><hr>"
+            f'<font face="Georgia,Times New Roman" size="+2"><b>{escape(title)}</b></font>'
+            f"<p>{escape(content)}</p><hr>"
+            '<p><a href="biblioteca.html">Voltar à biblioteca</a></p>'
+        )
+        (output / chapter_file).write_text(page(title, chapter), encoding="utf-8")
+    (output / "biblioteca.html").write_text(page("Biblioteca", "".join(library_index)), encoding="utf-8")
+
+    atlas = """<p><b>ATLAS EM TEXTO</b><br>Esquemas explicativos, sem imagens e fora de escala.</p>
+<hr><p><b>1. SISTEMA SOLAR</b></p>
+<pre>Sol -- Mercúrio -- Vênus -- Terra -- Marte
+                                      |
+                            Cinturão de asteroides
+                                      |
+                         Júpiter -- Saturno -- Urano -- Netuno</pre>
+<p>As distâncias reais entre os planetas são muito maiores do que o esquema sugere.</p>
+<hr><p><b>2. CICLO DA ÁGUA</b></p>
+<pre>       NUVENS
+      (condensa)
+          ^
+          | vapor
+OCEANO -- + ----> ATMOSFERA
+   ^                  |
+   |                  v chuva
+   +------ RIOS <--- SOLO</pre>
+<p>O Sol fornece energia para a evaporação; a gravidade conduz a chuva e o escoamento.</p>
+<hr><p><b>3. CAMADAS DA TERRA</b></p>
+<pre>+----------------------+
+| CROSTA               |
+|  +----------------+  |
+|  | MANTO          |  |
+|  |  +----------+  |  |
+|  |  | NÚCLEO   |  |  |
+|  |  | EXTERNO  |  |  |
+|  |  +----------+  |  |
+|  +----------------+  |
++----------------------+</pre>
+<p>O núcleo interno é sólido; o externo é líquido. O manto rochoso pode deformar lentamente.</p>
+<hr><p><b>4. CAMINHO DA LUZ EM UM TELESCÓPIO</b></p>
+<pre>OBJETO NO CÉU
+     |
+     v
+ [ESPELHO] ----> [INSTRUMENTO]
+                       |
+                       v
+                  DADOS DIGITAIS
+                       |
+                       v
+                ANÁLISE CIENTÍFICA</pre>
+<p>Instrumentos registram luz; cientistas calibram os dados e testam interpretações.</p>"""
+    (output / "atlas.html").write_text(page("Atlas em texto", atlas), encoding="utf-8")
+
+    source_page = (
+        "<p><b>FONTES E CRITÉRIOS EDITORIAIS</b></p>"
+        "<p>As manchetes são encontradas em feeds RSS do Google Notícias. A triagem considera "
+        "domínios e nomes de universidades, agências científicas, revistas e veículos jornalísticos. "
+        "A seleção não garante que toda informação esteja correta; consulte a publicação original.</p>"
+        "<p>O jornal apresenta título e resumo fornecidos pelo feed, com uma orientação de leitura. "
+        "Não republica reportagens completas. O tamanho e a qualidade do resumo dependem da fonte.</p>"
+        "<p>Os textos da biblioteca são conteúdos educativos permanentes; o atlas utiliza esquemas "
+        "textuais simplificados, não desenhos em escala.</p>"
+        f"<p>Domínios na lista de referência: {len(DOMAINS)}.</p>"
+    )
+    (output / "fontes.html").write_text(page("Fontes e método", source_page), encoding="utf-8")
+    (output / "404.html").write_text(
+        page("Página não encontrada", '<p>Esta página não existe nesta edição.</p><p><a href="index.html">Voltar à capa</a></p>'),
+        encoding="utf-8",
+    )
+    print(f"Site gerado em {output} | notícias {total_news} | capítulos {len(LIBRARY)}")
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description="Gera O Jornal do Saber para publicação estática.")
+    parser.add_argument("--output-dir", default="_site", help="Pasta de saída do site.")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--offline", action="store_true", help="Gera sem consultar notícias.")
+    modes.add_argument("--demo", action="store_true", help="Gera chamadas fictícias para testar links.")
+    arguments = parser.parse_args()
+    write_site(arguments.output_dir, offline=arguments.offline, demo=arguments.demo)
