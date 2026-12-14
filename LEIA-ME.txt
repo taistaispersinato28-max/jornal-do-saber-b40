@@ -1,23 +1,31 @@
 O JORNAL DO SABER
 =================
 
-Jornal digital de divulgação científica, conhecimento e aprendizagem.
-Combina cadernos temáticos, matérias em páginas próprias, biblioteca
-permanente e Atlas em Texto. O site usa páginas leves e links comuns, sem
-imagens, JavaScript ou bibliotecas externas.
+Jornal digital de divulgação científica, conhecimento e aprendizagem,
+organizado em cadernos e páginas próprias. Mantém biblioteca com 18 leituras
+e o Atlas em Texto. Foi projetado para priorizar texto, links simples e
+páginas leves, sem depender de JavaScript ou imagens pesadas.
+
+EDITORIAS
+---------
+Ciência: Astronomia e Espaço; Física e Universo; Biologia e Vida; Terra e
+Clima; Saúde e Medicina; Tecnologia e Engenharia.
+
+Outras editorias: Anime e Animação; Mangá; Nova Santa Bárbara e região;
+Londrina e região.
+
+As matérias identificam a fonte e apontam para a publicação original. Quando
+não há resumo adicional disponível no feed ou nos metadados públicos, o jornal
+avisa o leitor em vez de repetir a manchete como se fosse resumo. Não copia
+reportagens completas nem tenta contornar paywalls.
 
 PUBLICAR NO GITHUB PAGES
 ------------------------
-1. Envie os arquivos do repositório para a branch main.
-2. Em Settings > Pages > Build and deployment, selecione GitHub Actions.
-3. Na aba Actions, execute "Atualizar e publicar O Jornal do Saber" para a
-   primeira publicação, se necessário.
-4. Após a execução, o endereço será semelhante a:
-   https://SEU-USUARIO.github.io/NOME-DO-REPOSITORIO/
-
-O fluxo gera e valida o site ao receber alterações, quando iniciado
-manualmente e em horários agendados. O GitHub pode atrasar execuções
-agendadas; feeds externos também podem ficar indisponíveis.
+O fluxo existente em .github/workflows/publicar.yml gera e valida o site na
+branch main, quando iniciado manualmente e em horários agendados. Preserve o
+workflow que já funciona. Em Settings > Pages > Build and deployment, use
+GitHub Actions como origem. Confira a execução na aba Actions após atualizar
+os arquivos da branch padrão.
 
 GERAR LOCALMENTE
 ----------------
@@ -26,20 +34,13 @@ Requer Python 3.10 ou superior, sem dependências externas.
   python atualizar.py --offline --output-dir _site
   python validar_site.py _site
 
-Use --demo para testar com manchetes fictícias. Sem opções, o gerador consulta
-feeds RSS do Google Notícias. Não use chamadas de demonstração como notícias
-reais.
+Use --demo para testar a navegação com chamadas fictícias. Sem --offline ou
+--demo, o gerador consulta feeds RSS. O conteúdo demonstrativo não é notícia
+real.
 
-CONTEÚDO E FONTES
------------------
-Há seis cadernos temáticos, 18 leituras educativas permanentes, um atlas
-textual e uma página de critérios editoriais. As notícias usam títulos e
-resumos fornecidos pelos feeds e apontam para as publicações originais. A
-triagem de fontes é inicial, não uma garantia de veracidade, e o jornal não
-republica reportagens completas.
-
-COMPATIBILIDADE
----------------
+FONTES E COMPATIBILIDADE
+------------------------
+A triagem de fontes é inicial e não garante veracidade. Consulte a publicação
+original, especialmente para temas de saúde, segurança e serviço público.
 O HTML simples reduz o peso e facilita o uso em telas pequenas, mas não garante
-funcionamento em todo aparelho. Teste o endereço no navegador do dispositivo
-de destino.
+funcionamento em todo aparelho; teste no navegador do dispositivo de destino.

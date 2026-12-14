@@ -23,7 +23,8 @@ def validate(root):
     required = [
         "index.html", "atlas.html", "biblioteca.html", "fontes.html", "404.html",
         *(f"{slug}-caderno-01.html" for slug in
-          ("espaco", "fisica", "vida", "terra", "saude", "tecnologia")),
+          ("espaco", "fisica", "vida", "terra", "saude", "tecnologia",
+           "anime", "manga", "nova-santa-barbara", "londrina")),
         *(f"leitura-{number:02d}.html" for number in range(1, 19)),
     ]
     for name in required:
@@ -54,6 +55,13 @@ def validate(root):
                 continue
             if not target.is_file():
                 errors.append(f"Link local sem destino: {page.relative_to(root)} -> {href}")
+
+    for slug in ("espaco", "fisica", "vida", "terra", "saude", "tecnologia",
+                 "anime", "manga", "nova-santa-barbara", "londrina"):
+        category = root / f"{slug}-caderno-01.html"
+        article = root / f"materia-{slug}-001.html"
+        if category.exists() and article.exists() and category.resolve() == article.resolve():
+            errors.append(f"Colisão de nomes no caderno {slug}")
 
     if errors:
         print("FALHA NA VALIDAÇÃO:")

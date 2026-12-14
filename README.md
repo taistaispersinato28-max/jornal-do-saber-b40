@@ -1,61 +1,85 @@
 # O Jornal do Saber
 
-Jornal digital de divulgação científica e aprendizagem, organizado em cadernos,
-matérias individuais, biblioteca permanente e Atlas em Texto. O site prioriza
-texto, links comuns e páginas leves: não depende de JavaScript, imagens,
-bibliotecas externas ou fontes remotas.
+O Jornal do Saber é um jornal digital de divulgação científica, conhecimento e
+aprendizagem. Organiza notícias em cadernos e páginas próprias, como um jornal,
+e mantém uma biblioteca educativa e o Atlas em Texto como referências
+permanentes. O site prioriza texto, links tradicionais e páginas leves para
+celulares simples e navegadores limitados; não depende de JavaScript, imagens
+pesadas, fontes externas ou menus complexos.
 
 ## Conteúdo
 
-- Capa e seis cadernos: Astronomia e Espaço; Física e Universo; Biologia e
-  Vida; Terra e Clima; Saúde e Medicina; Tecnologia e Engenharia.
-- Páginas próprias para notícias, com fonte, data, resumo e link para a
-  publicação original.
-- Biblioteca com 18 leituras educativas permanentes.
+- Seis cadernos científicos: Astronomia e Espaço; Física e Universo; Biologia
+  e Vida; Terra e Clima; Saúde e Medicina; Tecnologia e Engenharia.
+- Quatro cadernos adicionais: Anime e Animação; Mangá; Nova Santa Bárbara e
+  região; Londrina e região.
+- Páginas próprias para notícias, com fonte, data, resumo quando disponível e
+  link para a publicação original.
+- Biblioteca permanente com 18 leituras educativas.
 - Atlas em Texto com esquemas do Sistema Solar, ciclo da água, camadas da Terra
   e caminho da luz em um telescópio.
 - Página de fontes e critérios editoriais.
 
+## Notícias e critérios editoriais
+
+O gerador combina buscas temáticas em RSS com o feed em português da Crunchyroll
+para os cadernos de anime e mangá. Uma lista de domínios e nomes de fontes é
+usada como triagem inicial, não como garantia de veracidade. Comunicados
+oficiais e reportagens independentes devem ser entendidos como tipos diferentes
+de fonte.
+
+Quando disponível, o jornal usa o resumo fornecido pelo feed. Se o feed trouxer
+somente a manchete, o gerador pode consultar apenas a descrição pública da
+página original (metadados como `description` ou `og:description`). O trecho é
+limitado; o gerador não copia a reportagem inteira nem tenta contornar
+paywalls. Se não houver resumo adicional, a página informa isso e oferece o
+link original sem repetir a manchete como se fosse texto da matéria.
+
+As notícias são geradas na publicação, então o visitante recebe páginas HTML
+estáticas e não precisa consultar feeds no próprio celular. A disponibilidade
+depende dos feeds, da indexação e dos sites de origem. Se não houver resultados
+aprovados, os cadernos continuam acessíveis e a biblioteca permanece disponível.
+
 ## Publicar no GitHub Pages
 
-1. Envie os arquivos do repositório para a branch padrão.
-2. Em **Settings → Pages → Build and deployment**, selecione **GitHub Actions**
-   como fonte.
-3. Na aba **Actions**, execute manualmente **Atualizar e publicar O Jornal do
-   Saber** para a primeira publicação, se necessário.
+O workflow existente em `.github/workflows/publicar.yml` gera e valida o site
+em atualizações da branch `main`, por execução manual e em horários agendados.
+Mantenha esse fluxo se ele já publica corretamente. Em **Settings → Pages →
+Build and deployment**, a origem deve estar configurada como **GitHub Actions**.
 
-O fluxo gera e valida o site a cada alteração na branch `main`, quando iniciado
-manualmente e em horários agendados. A agenda pode atrasar conforme a
-disponibilidade do GitHub e dos feeds externos. O endereço será semelhante a
-`https://SEU-USUARIO.github.io/NOME-DO-REPOSITORIO/`.
+Para atualizar o repositório, envie os arquivos extraídos/individuais na branch
+padrão; não envie um ZIP como substituto do conteúdo do repositório. Preserve a
+pasta oculta `.github` e o workflow existente. Depois, confira a execução na
+aba **Actions**. O endereço publicado não precisa mudar.
 
-## Gerar localmente
+## Gerar e validar localmente
 
-Requer Python 3.10 ou superior; não há dependências externas.
+Requer Python 3.10 ou superior; o gerador utiliza apenas a biblioteca padrão.
 
 ```bash
 python atualizar.py --offline --output-dir _site
 python validar_site.py _site
 ```
 
-Para testar a navegação com chamadas fictícias, use `--demo`. A edição normal
-consulta feeds RSS temáticos em português brasileiro:
+Para testar a navegação com chamadas fictícias:
+
+```bash
+python atualizar.py --demo --output-dir _site
+python validar_site.py _site
+```
+
+O modo de demonstração não publica notícias reais. Sem `--offline` ou `--demo`,
+o gerador consulta feeds RSS:
 
 ```bash
 python atualizar.py --output-dir _site
+python validar_site.py _site
 ```
 
-## Critério editorial
+## Fontes e responsabilidade
 
-O gerador faz uma triagem inicial por domínio ou nome da fonte; essa lista não
-é um selo de infalibilidade. As páginas de notícia reproduzem somente o título
-e o resumo disponibilizados pelo feed, acrescentam contexto de leitura e
-apontam para a publicação original. O jornal não republica reportagens
-completas. Quando os feeds falham ou não há resultados aprovados, os cadernos
-continuam disponíveis e a biblioteca permanece acessível.
-
-## Acessibilidade e compatibilidade
-
-O HTML simples, sem scripts ou recursos externos, reduz o peso e facilita o
-uso em telas pequenas e navegadores limitados. Isso não garante compatibilidade
-com todo aparelho ou firmware; teste o endereço no dispositivo de destino.
+O link de cada matéria leva à publicação original, onde o leitor pode consultar
+o contexto e as informações completas. A lista de domínios é uma referência
+editorial, não um selo de aprovação. Em temas de saúde, segurança, serviço
+público e acontecimentos locais, confira a fonte original e procure
+confirmação independente quando apropriado.

@@ -2,6 +2,7 @@
 """Gera uma edição estática, leve e independente de JavaScript."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import datetime as dt
 import email.utils
 import html
@@ -10,6 +11,8 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from difflib import SequenceMatcher
+from html.parser import HTMLParser
 
 CATEGORIES = [
     ("espaco", "ASTRONOMIA E ESPAÇO", [
@@ -42,6 +45,26 @@ CATEGORIES = [
         "engenharia OR energia OR materiais OR nanotecnologia",
         "arqueologia OR história da ciência OR inovação",
     ]),
+    ("anime", "ANIME E ANIMAÇÃO", [
+        "anime OR animê OR animação japonesa",
+        "Crunchyroll OR estreia de anime OR temporada de anime",
+        "trailer de anime OR dublagem de anime OR filme de anime OR estúdio de animação",
+    ]),
+    ("manga", "MANGÁ E QUADRINHOS JAPONESES", [
+        "mangá OR manga OR mangás OR quadrinhos japoneses",
+        "Editora JBC OR Panini Mangás OR NewPOP",
+        "lançamento de mangá OR novo volume de mangá OR anúncio de mangá OR reimpressão",
+    ]),
+    ("nova-santa-barbara", "NOVA SANTA BÁRBARA E REGIÃO", [
+        '"Nova Santa Bárbara" OR "Nova Santa Barbara" Paraná notícias prefeitura',
+        '"São Jerônimo da Serra" OR "Santa Cecília do Pavão" OR Assaí Paraná notícias',
+        'site:nsb.pr.gov.br OR site:portalcuriuva.com.br "Nova Santa Bárbara"',
+    ]),
+    ("londrina", "LONDRINA E REGIÃO", [
+        "Londrina OR Londrina PR notícias cidade prefeitura serviços",
+        "Londrina região norte Paraná notícias economia infraestrutura clima",
+        "site:folhadelondrina.com.br OR site:bonde.com.br Londrina notícias",
+    ]),
 ]
 
 DOMAINS = set("""
@@ -63,6 +86,13 @@ smithsonianmag.com smithsonian.com amnh.org nhm.ac.uk si.edu britannica.com
 archaeology.org nationalacademies.org ieee.org spectrum.ieee.org acm.org
 technologyreview.com wired.com arstechnica.com theverge.com mit.edu harvard.edu
 stanford.edu berkeley.edu ox.ac.uk cam.ac.uk imperial.ac.uk ethz.ch
+crunchyroll.com jbox.com.br anmtv.com.br animeunited.com.br animenew.com.br
+omelete.com.br ign.com editorajbc.com.br jbc.com.br panini.com.br newpop.com.br
+pipocaenanquim.com.br nsb.pr.gov.br camaranovasantabarbara.pr.gov.br
+portalcuriuva.com.br diarionortepioneiro.com.br folhadelondrina.com.br
+bonde.com.br taroba.com.br paiquere.com.br londrina.pr.gov.br uel.br
+aen.pr.gov.br pr.gov.br g1.globo.com tribunadovale.com.br
+jornalcidadesparana.com.br rpctv.com.br rpc.com.br
 """.split())
 
 PUBLISHER_TERMS = (
@@ -71,6 +101,10 @@ PUBLISHER_TERMS = (
     "the conversation", "jornal da ciência", "nsf", "nih", "who", "oms",
     "paho", "smithsonian", "inpe", "butantan", "sbpc", "universidade",
     "scientific american", "eurekalert", "phys.org",
+    "crunchyroll", "jbox", "anmtv", "anime united", "anime new", "omelete",
+    "ign", "editora jbc", "panini", "newpop", "pipoca & nanquim",
+    "prefeitura", "câmara municipal", "portal curiúva", "diário norte pioneiro",
+    "bonde", "tarobá", "paiquerê", "folha de londrina", "londrina", "aen",
 )
 
 LIBRARY = [
@@ -122,6 +156,48 @@ def clean(value):
     return re.sub(r"\s+", " ", html.unescape(value)).strip()
 
 
+def normalized_text(value):
+    value = (value or "").casefold()
+    value = re.sub(r"[^a-z0-9áàâãéêíóôõúüç]+", " ", value)
+    return re.sub(r"\s+", " ", value).strip()
+
+
+def remove_repeated_title(title, description):
+    description = clean(description)
+    title = clean(title)
+    if title and description.casefold().startswith(title.casefold()):
+        remainder = description[len(title):].lstrip(" -–—:|•")
+        if len(remainder) >= 35:
+            return remainder
+    return description
+
+
+def has_useful_summary(title, description):
+    description = remove_repeated_title(title, description)
+    if len(description) < 55:
+        return False
+    title_normalized = normalized_text(title)
+    description_normalized = normalized_text(description)
+    if not description_normalized:
+        return False
+    if title_normalized:
+        comparison = description_normalized[:max(len(title_normalized), 1)]
+        if SequenceMatcher(None, title_normalized, comparison).ratio() > 0.88:
+            if len(description_normalized) < len(title_normalized) + 75:
+                return False
+    return True
+
+
+def clip_summary(value, limit=760):
+    value = clean(value)
+    if len(value) <= limit:
+        return value
+    clipped = value[:limit]
+    if " " in clipped:
+        clipped = clipped.rsplit(" ", 1)[0]
+    return clipped.rstrip(" ,;:-") + "…"
+
+
 def page(title, body):
     return f"""<!DOCTYPE html>
 <html lang="pt-BR">
@@ -156,21 +232,28 @@ def published_timestamp(date_text):
         return 0
 
 
+def allowed_host(host):
+    host = (host or "").lower().strip(".")
+    return any(host == domain or host.endswith("." + domain) for domain in DOMAINS)
+
+
 def allowed_source(name, source_url):
     host = (urllib.parse.urlsplit(source_url).hostname or "").lower().strip(".")
-    if any(host == domain or host.endswith("." + domain) for domain in DOMAINS):
+    if allowed_host(host):
         return True
     name = name.casefold()
     return any(term in name for term in PUBLISHER_TERMS)
 
 
-def fetch_feed(query):
-    url = "https://news.google.com/rss/search?" + urllib.parse.urlencode({
-        "q": query + " when:30d",
-        "hl": "pt-BR",
-        "gl": "BR",
-        "ceid": "BR:pt-419",
-    })
+DIRECT_FEEDS = {
+    "anime": [("https://cr-news-api-service.prd.crunchyrollsvc.com/v1/pt-BR/rss",
+               "Crunchyroll Notícias", "crunchyroll.com")],
+    "manga": [("https://cr-news-api-service.prd.crunchyrollsvc.com/v1/pt-BR/rss",
+               "Crunchyroll Notícias", "crunchyroll.com")],
+}
+
+
+def get_feed(url, fallback_source="", fallback_domain=""):
     request = urllib.request.Request(url, headers={
         "User-Agent": "O-Jornal-do-Saber/4.0 (leitor RSS educativo)",
         "Accept": "application/rss+xml, application/xml, text/xml, */*",
@@ -182,14 +265,26 @@ def fetch_feed(query):
     for node in root.findall(".//item"):
         title = clean(node.findtext("title"))
         link = (node.findtext("link") or "").strip()
-        description = clean(node.findtext("description"))
-        date = clean(node.findtext("pubDate"))
+        if not link:
+            link = clean(node.findtext("guid"))
+        descriptions = []
+        for child in list(node):
+            tag = child.tag.split("}")[-1].lower()
+            if tag in ("encoded", "content", "summary", "description", "subtitle") and child.text:
+                candidate = clean(child.text)
+                if candidate and candidate not in descriptions:
+                    descriptions.append(candidate)
+        description = max(descriptions, key=len) if descriptions else ""
+        date = clean(node.findtext("pubDate") or node.findtext("date"))
         source = node.find("source")
         source_name = clean(source.text if source is not None else "")
-        source_url = source.attrib.get("url", "") if source is not None else ""
-        if not title or not link or urllib.parse.urlsplit(link).scheme != "https":
-            continue
-        if not allowed_source(source_name, source_url):
+        source_url = source.attrib.get("url", "").strip() if source is not None else ""
+        source_domain = (urllib.parse.urlsplit(source_url).hostname or "").lower()
+        if not source_name:
+            source_name = fallback_source or source_domain or fallback_domain or "Fonte não identificada"
+        if not source_domain:
+            source_domain = fallback_domain
+        if not title or not link or urllib.parse.urlsplit(link).scheme not in ("https", "http"):
             continue
         items.append({
             "title": title,
@@ -197,27 +292,159 @@ def fetch_feed(query):
             "description": description,
             "date": date or "Data não informada",
             "source": source_name or "Fonte não identificada",
+            "source_url": source_url,
+            "source_domain": source_domain,
+            "summary_origin": "feed" if description else "",
+            "direct_feed": bool(fallback_source),
         })
     return items
 
 
+def fetch_feed(query):
+    url = "https://news.google.com/rss/search?" + urllib.parse.urlencode({
+        "q": query + " when:30d",
+        "hl": "pt-BR",
+        "gl": "BR",
+        "ceid": "BR:pt-419",
+    })
+    return get_feed(url)
+
+
+class DescriptionParser(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.descriptions = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag.lower() != "meta":
+            return
+        data = {str(key).lower(): (value or "") for key, value in attrs}
+        key = (data.get("property") or data.get("name") or "").lower()
+        if key in ("description", "og:description", "twitter:description"):
+            value = clean(data.get("content", ""))
+            if value and value not in self.descriptions:
+                self.descriptions.append(value)
+
+
+class ApprovedRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, request, response, code, message, headers, new_url):
+        host = (urllib.parse.urlsplit(new_url).hostname or "").lower()
+        if not allowed_host(host):
+            raise urllib.error.HTTPError(new_url, code, "Redirecionamento para domínio não aprovado", headers, response)
+        return super().redirect_request(request, response, code, message, headers, new_url)
+
+
+def fetch_public_description(url):
+    parsed = urllib.parse.urlsplit(url)
+    if parsed.scheme != "https" or not allowed_host(parsed.hostname):
+        return ""
+    request = urllib.request.Request(url, headers={
+        "User-Agent": "O-Jornal-do-Saber/4.0 (resumo editorial)",
+    })
+    try:
+        opener = urllib.request.build_opener(ApprovedRedirectHandler())
+        with opener.open(request, timeout=4.5) as response:
+            if "html" not in (response.headers.get("Content-Type") or "").lower():
+                return ""
+            raw = response.read(500_000)
+        parser = DescriptionParser()
+        parser.feed(raw.decode("utf-8", "replace"))
+        for description in parser.descriptions:
+            if len(description) >= 80:
+                return clip_summary(description)
+    except (OSError, ValueError, urllib.error.URLError):
+        return ""
+    return ""
+
+
+def _is_manga_only(item):
+    text = (item.get("title", "") + " " + item.get("description", "")).casefold()
+    manga = any(term in text for term in (
+        "mangá", "manga", "volume impresso", "volume 1", "volume 2",
+        "capítulo do mangá", "quadrinho japonês",
+    ))
+    anime = any(term in text for term in (
+        "anime", "animação", "temporada", "episódio", "trailer", "dublagem",
+        "dublado", "filme animado", "estúdio de animação",
+    ))
+    return manga and not anime
+
+
+def _is_manga_item(item):
+    title = (item.get("title", "") or "").casefold()
+    manga = any(term in title for term in (
+        "mangá", "manga", "volume", "capítulo", "capitulo", "editora jbc", "panini",
+    ))
+    anime = any(term in title for term in (
+        "anime", "animação", "temporada", "episódio", "trailer", "dublagem",
+        "dublado", "adaptação para anime",
+    ))
+    return manga and not anime
+
+
 def news_build():
+    category_results = []
     for slug, label, queries in CATEGORIES:
         found = []
-        seen = set()
         for query in queries:
             try:
-                results = fetch_feed(query)
+                found.extend(fetch_feed(query))
             except Exception as error:
                 print(f"Feed indisponível ({slug}): {str(error)[:140]}")
-                continue
-            for item in results:
-                key = re.sub(r"\W+", " ", item["title"].casefold()).strip()
-                if key and key not in seen:
-                    seen.add(key)
+        for feed_url, source_name, source_domain in DIRECT_FEEDS.get(slug, []):
+            try:
+                for item in get_feed(feed_url, source_name, source_domain):
+                    item["feed_category"] = slug
                     found.append(item)
-        found.sort(key=lambda item: published_timestamp(item["date"]), reverse=True)
-        yield slug, label, found[:36]
+            except Exception as error:
+                print(f"Feed direto indisponível ({slug}): {str(error)[:140]}")
+
+        seen = set()
+        accepted = []
+        for item in found:
+            key = re.sub(r"\W+", " ", item["title"].casefold()).strip()
+            if not key or key in seen or not item.get("link"):
+                continue
+            seen.add(key)
+            source_url = item.get("source_url") or item.get("source_domain", "")
+            if not allowed_source(item.get("source", ""), source_url):
+                continue
+            if slug == "anime" and _is_manga_only(item):
+                continue
+            if slug == "manga" and not _is_manga_item(item):
+                continue
+            item["description"] = clip_summary(
+                remove_repeated_title(item["title"], item.get("description", ""))
+            )
+            if not has_useful_summary(item["title"], item["description"]):
+                item["description"] = ""
+                item["summary_origin"] = ""
+            else:
+                item["summary_origin"] = item.get("summary_origin") or "feed"
+            accepted.append(item)
+        accepted.sort(key=lambda item: published_timestamp(item["date"]), reverse=True)
+        category_results.append((slug, label, accepted[:36]))
+
+    candidates = []
+    for _slug, _label, items in category_results:
+        candidates.extend(item for item in items[:8] if not item.get("description"))
+    candidates = candidates[:48]
+    if candidates:
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            futures = {pool.submit(fetch_public_description, item["link"]): item for item in candidates}
+            for future, item in futures.items():
+                try:
+                    summary = remove_repeated_title(item["title"], future.result(timeout=8))
+                except Exception:
+                    summary = ""
+                if summary and has_useful_summary(item["title"], summary):
+                    item["description"] = clip_summary(summary)
+                    item["summary_origin"] = "descrição pública da página original"
+
+    for _slug, _label, items in category_results:
+        for item in items:
+            item["category_label"] = _label
+    return category_results
 
 
 def local_time_text():
@@ -256,9 +483,10 @@ def write_site(output_dir, offline=False, demo=False):
     cover = [
         f"<p><b>EDIÇÃO DIGITAL | {escape(local_time_text())}</b><br>",
         "Um jornal para acompanhar descobertas, compreender fenômenos e aprender algo novo.</p>",
-        "<p><b>UMA PUBLICAÇÃO PARA APRENDER</b><br>",
-        "Notícias em cadernos, matérias em páginas próprias, textos permanentes e esquemas em texto. ",
-        "Navegação simples, sem imagens pesadas, scripts ou fontes externas.</p>",
+        "<p><b>NOSSA PROPOSTA</b><br>",
+        "O Jornal do Saber combina divulgação científica, cultura pop japonesa e notícias da região com uma biblioteca permanente. ",
+        "A organização em cadernos e páginas lembra um jornal impresso, mas foi pensada para carregar rápido ",
+        "e funcionar em telas pequenas e navegadores simples.</p>",
         "<p><b>SUMÁRIO DOS CADERNOS</b><br>",
     ]
     for slug, label, items in categories:
@@ -267,10 +495,12 @@ def write_site(output_dir, offline=False, demo=False):
         '<a href="biblioteca.html">BIBLIOTECA PERMANENTE</a><br>',
         '<a href="atlas.html">ATLAS EM TEXTO</a><br>',
         '<a href="fontes.html">FONTES E CRITÉRIOS EDITORIAIS</a></p>',
-        f"<hr><p><b>DESTAQUES DA EDIÇÃO</b><br>Esta edição reúne {total_news} manchetes. ",
-        "Cada notícia abre uma página própria com resumo, contexto e link para a publicação original.</p>",
-        "<p><b>COMO LER</b><br>Escolha um caderno ou consulte a biblioteca e o atlas, ",
-        "que permanecem disponíveis mesmo quando as notícias mudam.</p>",
+        f"<hr><p><b>DESTAQUES DA EDIÇÃO</b><br>Esta edição reúne {total_news} manchetes recebidas dos feeds disponíveis no momento da publicação. ",
+        "Quando um caderno não recebe resultados que passem pela triagem de fontes, ele continua disponível ",
+        "e informa que não houve manchetes aprovadas naquela atualização. A cobertura regional prioriza Nova Santa Bárbara, ",
+        "acompanha municípios próximos e mantém um caderno próprio para Londrina.</p>",
+        "<p><b>COMO LER</b><br>Escolha um caderno. Cada manchete abre uma página própria com um trecho adicional da fonte, quando disponível, ",
+        "e um link para consultar a publicação original. Quando a fonte só fornece o título, o jornal não repete a manchete como se fosse resumo.</p>",
     ])
     (output / "index.html").write_text(page("Capa", "".join(cover)), encoding="utf-8")
 
@@ -290,21 +520,33 @@ def write_site(output_dir, offline=False, demo=False):
             for offset, item in enumerate(chunk, 1):
                 story_number = (page_number - 1) * 12 + offset
                 article_file = f"materia-{slug}-{story_number:03d}.html"
+                if item.get("description"):
+                    listing_summary = f'<p>{escape(item["description"][:280])}</p>'
+                    summary_detail = (
+                        "<p><b>RESUMO / TRECHO DISPONIBILIZADO</b></p>"
+                        f'<p>{escape(item["description"])}</p>'
+                        f'<p><font size="2">Origem do texto: {escape(item.get("summary_origin") or "feed da fonte")}. '
+                        "Este trecho é apenas uma prévia e não substitui a reportagem original.</font></p>"
+                    )
+                else:
+                    listing_summary = '<p><font size="2">A fonte não disponibilizou um resumo adicional.</font></p>'
+                    summary_detail = (
+                        "<p><b>RESUMO ADICIONAL</b></p>"
+                        "<p>A fonte não disponibilizou um resumo separado do título no feed ou nos metadados públicos consultados. "
+                        "Para não repetir a manchete como se fosse texto da reportagem, deixamos o acesso direto à publicação original.</p>"
+                    )
                 body.extend([
                     f'<p><font size="+1"><b><a href="{article_file}">{escape(item["title"])}</a></b></font><br>',
                     f'<font size="2">{escape(item["source"])} | {escape(item["date"])}</font></p>',
-                    f'<p>{escape(item["description"][:280])}</p><hr color="#C9BDA3">',
+                    listing_summary + '<hr color="#C9BDA3">',
                 ])
                 article = (
                     f"<p><b>{escape(label)} | NOTÍCIA {story_number}</b></p><hr>"
                     f'<font face="Georgia,Times New Roman" size="+2"><b>{escape(item["title"])}</b></font>'
                     f'<p><font size="2">Fonte indicada pelo feed: {escape(item["source"])}<br>'
                     f'Data informada pelo feed: {escape(item["date"])}</font></p><hr>'
-                    "<p><b>O QUE FOI PUBLICADO</b></p>"
-                    f'<p>{escape(item["description"] or "O feed não forneceu um resumo.")}</p>'
-                    "<p><b>PARA ENTENDER</b><br>Este resumo foi fornecido pelo feed e não substitui a reportagem. "
-                    "Consulte a publicação original para conhecer métodos, dados e referências.</p>"
-                    f'<p><a href="{escape(item["link"])}">Abrir publicação original</a></p>'
+                    f"{summary_detail}"
+                    f'<p><b>LEITURA DA FONTE</b><br><a href="{escape(item["link"])}">Abrir publicação original</a></p>'
                     f'<p><a href="{filename}">Voltar ao caderno</a></p>'
                 )
                 (output / article_file).write_text(page("Notícia", article), encoding="utf-8")
@@ -377,14 +619,28 @@ OCEANO -- + ----> ATMOSFERA
 
     source_page = (
         "<p><b>FONTES E CRITÉRIOS EDITORIAIS</b></p>"
-        "<p>As manchetes são encontradas em feeds RSS do Google Notícias. A triagem considera "
-        "domínios e nomes de universidades, agências científicas, revistas e veículos jornalísticos. "
-        "A seleção não garante que toda informação esteja correta; consulte a publicação original.</p>"
-        "<p>O jornal apresenta título e resumo fornecidos pelo feed, com uma orientação de leitura. "
-        "Não republica reportagens completas. O tamanho e a qualidade do resumo dependem da fonte.</p>"
+        "<p>As manchetes são encontradas por meio de feeds RSS e buscas temáticas em português. "
+        "A triagem procura priorizar instituições científicas, veículos jornalísticos, editoras e fontes oficiais. "
+        "A seleção não é um selo de infalibilidade; consulte a publicação original.</p>"
+        "<p>O jornal tenta obter um resumo adicional do feed RSS. Quando o feed traz somente a manchete, "
+        "consulta apenas a descrição pública da página original, sem copiar o corpo integral da reportagem. "
+        "Se não houver resumo adicional, o site informa isso em vez de repetir o título. Não contorna paywalls.</p>"
+        '<p><b>FONTES DE REFERÊNCIA DAS NOVAS EDITORIAS</b><br>'
+        '<a href="https://www.crunchyroll.com/pt-br/news">Crunchyroll Notícias</a> | '
+        '<a href="https://nsb.pr.gov.br/noticia">Prefeitura de Nova Santa Bárbara</a> | '
+        '<a href="https://www.camaranovasantabarbara.pr.gov.br/noticias">Câmara Municipal</a> | '
+        '<a href="https://portalcuriuva.com.br/nova-santa-barbara-pr">Portal Curiúva</a> | '
+        '<a href="https://www.folhadelondrina.com.br/">Folha de Londrina</a> | '
+        '<a href="https://www.bonde.com.br/">Bonde</a> | '
+        '<a href="https://taroba.com.br/">Tarobá</a> | '
+        '<a href="https://editorajbc.com.br/secao/noticias/lancamentos-jbc/">Editora JBC</a> | '
+        '<a href="https://www.jbox.com.br/">JBox</a> | '
+        '<a href="https://www.animeunited.com.br/">Anime United</a>.</p>'
         "<p>Os textos da biblioteca são conteúdos educativos permanentes; o atlas utiliza esquemas "
         "textuais simplificados, não desenhos em escala.</p>"
-        f"<p>Domínios na lista de referência: {len(DOMAINS)}.</p>"
+        "<p><b>DOMÍNIOS NA LISTA DE REFERÊNCIA</b><br>"
+        + "<br>".join(escape(domain) for domain in sorted(DOMAINS))
+        + f"</p><p>Total de domínios: {len(DOMAINS)}.</p>"
     )
     (output / "fontes.html").write_text(page("Fontes e método", source_page), encoding="utf-8")
     (output / "404.html").write_text(
