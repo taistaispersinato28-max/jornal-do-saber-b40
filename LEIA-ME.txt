@@ -1,0 +1,71 @@
+O JORNAL DO SABER - JORNAL LEVE PARA O CAT B40
+================================================
+
+O QUE ESTE PROJETO FAZ
+----------------------
+- Cria um jornal de texto, sem fotografias.
+- Mostra manchetes por assunto: astronomia, ciencia, natureza e tecnologia.
+- Procura noticias por feeds RSS do Google Noticias em portugues do Brasil.
+- Filtra os resultados por uma lista de publicacoes selecionadas.
+- Atualiza a pagina automaticamente a cada seis horas, quando o agendador esta ativo.
+- Nao usa JavaScript, imagens, fontes externas, anuncios ou bibliotecas de navegador.
+- A pagina tem uma coluna e links de texto simples.
+
+IMPORTANTE
+----------
+O arquivo index.html e uma edicao inicial de demonstracao. Depois da publicacao,
+o fluxo automatico substitui a amostra por manchetes obtidas dos feeds RSS.
+O site mostra manchetes, fontes, datas e links. A reportagem completa abre no
+site original da publicacao.
+
+COMO PUBLICAR DE GRACA NO GITHUB PAGES
+--------------------------------------
+1. Crie ou entre em uma conta em https://github.com/ .
+2. Crie um repositorio PUBLICO. Exemplo: jornal-do-saber-b40
+3. Envie para a raiz do repositorio os arquivos:
+      index.html
+      atualizar.py
+      LEIA-ME.txt
+   e tambem a pasta:
+      .github/workflows/atualizar.yml
+   Preserve exatamente o caminho .github/workflows/atualizar.yml.
+4. No repositorio, abra Settings > Pages.
+5. Em Build and deployment > Source, escolha "GitHub Actions".
+6. Abra a aba Actions e confira a execucao "Atualizar jornal e publicar".
+7. Quando terminar com sucesso, o endereco sera parecido com:
+      https://SEU-USUARIO.github.io/jornal-do-saber-b40/
+   Troque SEU-USUARIO pelo seu nome de usuario e o final pelo nome do repositorio.
+8. Abra o endereco no navegador do celular. Salve nos favoritos.
+
+ATUALIZACAO
+-----------
+O fluxo tenta atualizar o jornal quatro vezes por dia (a cada seis horas).
+Tambem pode ser executado manualmente na aba Actions.
+O horario pode atrasar quando os servidores estao ocupados.
+
+FONTES E FILTRO
+---------------
+O gerador consulta buscas RSS do Google Noticias na edicao pt-BR e aceita
+somente fontes cujo dominio esteja na lista de publicacoes configurada em
+atualizar.py. A lista inclui, entre outras, NASA, ESA, ESO, Agencia FAPESP,
+Pesquisa FAPESP, Fiocruz, Reuters, Associated Press, BBC, Nature e Science.
+A lista pode ser editada no arquivo atualizar.py.
+
+CUSTO E LIMITES
+---------------
+GitHub Pages oferece hospedagem gratuita para repositorios publicos no plano
+GitHub Free, sujeita aos limites e termos do servico. Nao existe garantia de
+hospedagem eterna: a plataforma pode mudar regras, aplicar limites ou encerrar
+um servico. Em repositorios publicos, fluxos agendados do GitHub Actions podem
+ser desativados apos 60 dias sem atividade no repositorio. O site publicado
+continua no ar com a ultima edicao, mas as noticias podem parar de atualizar
+ate que o fluxo seja reativado.
+
+COMPATIBILIDADE COM O B40
+-------------------------
+O site foi feito para navegadores antigos: HTML simples, uma coluna, sem
+JavaScript e sem imagens. Isso reduz bastante o peso, mas nao garante que o
+navegador especifico da replica Cat B40 consiga abrir HTTPS moderno.
+Teste primeiro o endereco no navegador interno do celular, nao no leitor TXT.
+Se der erro de certificado, conexao segura ou pagina nao suportada, anote a
+mensagem exata: pode ser uma limitacao de TLS do navegador, nao do jornal.
