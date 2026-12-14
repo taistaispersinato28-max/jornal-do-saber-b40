@@ -25,6 +25,8 @@ jobs:
 
       - name: Preparar GitHub Pages
         uses: actions/configure-pages@v5
+        with:
+          enablement: true
 
       - name: Preparar Python
         uses: actions/setup-python@v5
