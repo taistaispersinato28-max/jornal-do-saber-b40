@@ -38,6 +38,7 @@ jobs:
         run: |
           mkdir -p _site
           python atualizar.py --output _site/index.html
+          cp -f biblioteca.html atlas.html fontes.html _site/
 
       - name: Enviar pagina para publicacao
         uses: actions/upload-pages-artifact@v4

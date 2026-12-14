@@ -5,6 +5,7 @@
 import argparse
 import email.utils
 import html
+import os
 import re
 import sys
 import urllib.parse
@@ -22,28 +23,48 @@ TIMEZONE = ZoneInfo("America/Sao_Paulo")
 SECTIONS = [
     {
         "id": "espaco",
-        "name": "ASTRONOMIA E ESPAÇO",
+        "name": "ASTRONOMIA E ESPACO",
+        "file": "espaco-01.html",
         "query": "astronomia OR astrofisica OR telescopio OR exoplaneta OR galaxia OR universo when:14d",
         "domains": ["nasa.gov", "esa.int", "eso.org", "spacenews.com", "universetoday.com", "agencia.fapesp.br", "revistapesquisa.fapesp.br", "bbc.com", "reuters.com", "apnews.com", "phys.org"],
         "search": "astronomia OR astrofisica OR telescopio OR exoplaneta",
     },
     {
-        "id": "ciencia",
-        "name": "CIÊNCIA E PESQUISA",
-        "query": "ciencia OR pesquisa cientifica OR descoberta cientifica OR universidade OR laboratorio when:14d",
-        "domains": ["agencia.fapesp.br", "revistapesquisa.fapesp.br", "fiocruz.br", "nature.com", "science.org", "phys.org", "reuters.com", "apnews.com", "bbc.com", "theconversation.com"],
-        "search": "ciencia OR pesquisa cientifica OR descoberta cientifica",
+        "id": "fisica",
+        "name": "FISICA E UNIVERSO",
+        "file": "fisica-01.html",
+        "query": "fisica OR materia OR energia OR particula OR mecanica quantica OR cosmologia when:14d",
+        "domains": ["nasa.gov", "esa.int", "cern.ch", "nature.com", "science.org", "phys.org", "agencia.fapesp.br", "revistapesquisa.fapesp.br", "reuters.com", "bbc.com"],
+        "search": "fisica OR energia OR particulas OR universo",
     },
     {
-        "id": "natureza",
-        "name": "NATUREZA E MEIO AMBIENTE",
-        "query": "biodiversidade OR floresta OR clima OR oceano OR meio ambiente OR conservacao when:14d",
-        "domains": ["agencia.fapesp.br", "revistapesquisa.fapesp.br", "fiocruz.br", "nature.com", "science.org", "reuters.com", "apnews.com", "bbc.com", "nationalgeographic.com", "smithsonianmag.com", "phys.org"],
-        "search": "biodiversidade OR floresta OR clima OR oceanos",
+        "id": "vida",
+        "name": "BIOLOGIA E VIDA",
+        "file": "vida-01.html",
+        "query": "biologia OR genoma OR evolucao OR biodiversidade OR zoologia OR botânica when:14d",
+        "domains": ["agencia.fapesp.br", "revistapesquisa.fapesp.br", "fiocruz.br", "nature.com", "science.org", "phys.org", "reuters.com", "apnews.com", "bbc.com", "nationalgeographic.com"],
+        "search": "biologia OR genoma OR biodiversidade OR evolucao",
+    },
+    {
+        "id": "terra",
+        "name": "TERRA E CLIMA",
+        "file": "terra-01.html",
+        "query": "clima OR aquecimento global OR oceano OR geologia OR meio ambiente OR desmatamento when:14d",
+        "domains": ["agencia.fapesp.br", "revistapesquisa.fapesp.br", "nature.com", "science.org", "reuters.com", "apnews.com", "bbc.com", "nationalgeographic.com", "smithsonianmag.com", "phys.org"],
+        "search": "clima OR oceano OR meio ambiente OR geologia",
+    },
+    {
+        "id": "saude",
+        "name": "SAUDE E MEDICINA",
+        "file": "saude-01.html",
+        "query": "saude OR medicina OR vacina OR epidemiologia OR hospital OR pesquisa medica when:14d",
+        "domains": ["agencia.fapesp.br", "revistapesquisa.fapesp.br", "fiocruz.br", "nature.com", "science.org", "reuters.com", "apnews.com", "bbc.com", "who.int", "gov.br"],
+        "search": "saude OR medicina OR vacina OR epidemiologia",
     },
     {
         "id": "tecnologia",
-        "name": "TECNOLOGIA E INOVAÇÃO",
+        "name": "TECNOLOGIA E ENGENHARIA",
+        "file": "tecnologia-01.html",
         "query": "tecnologia OR inteligencia artificial OR robotica OR inovacao cientifica OR computacao when:14d",
         "domains": ["agencia.fapesp.br", "revistapesquisa.fapesp.br", "nature.com", "science.org", "reuters.com", "apnews.com", "bbc.com", "technologyreview.com", "mit.edu", "phys.org"],
         "search": "tecnologia OR inteligencia artificial OR robotica OR inovacao",
@@ -178,53 +199,72 @@ def fetch_section(section):
 
 def render(items_by_section, updated=None, demo=False):
     updated = updated or local_now()
-    parts = []
-    parts.append("<!DOCTYPE html>")
-    parts.append('<html lang="pt-BR">')
-    parts.append("<head>")
-    parts.append('<meta http-equiv="Content-Type" content="text/html; charset=utf-8">')
-    parts.append('<meta name="viewport" content="width=device-width, initial-scale=1">')
-    parts.append("<title>O Jornal do Saber - Ciência e Descobertas</title>")
-    parts.append("</head>")
-    parts.append('<body bgcolor="#F4EEDC" text="#211B13" link="#153B5B" vlink="#5A3A5A">')
-    parts.append('<a name="topo"></a>')
-    parts.append('<center><font face="Georgia, Times New Roman" size="+3"><b>O JORNAL DO SABER</b></font></center>')
-    parts.append('<center><font face="Arial" size="2"><b>ASTRONOMIA - CIÊNCIA - NATUREZA - TECNOLOGIA</b></font></center>')
-    parts.append('<hr size="3" color="#4A3927">')
-    parts.append(f'<center><font size="2">{html.escape(date_label(updated))} | EDIÇÃO DIGITAL</font></center>')
-    parts.append('<hr size="1" color="#8B795E">')
-    parts.append('<center><font size="2"><b>IR PARA:</b> <a href="#espaco">ESPAÇO</a> | <a href="#ciencia">CIÊNCIA</a> | <a href="#natureza">NATUREZA</a> | <a href="#tecnologia">TECNOLOGIA</a></font></center>')
-    parts.append('<hr size="1" color="#8B795E">')
-    if demo:
-        parts.append('<center><font size="2"><b>EDIÇÃO DE AMOSTRA</b> - Notícias verificadas em 14/12/2026. A publicação automática atualizará esta página com os feeds.</font></center>')
-        parts.append('<hr size="1" color="#8B795E">')
-    total = 0
+    stamp = updated.strftime("%d/%m/%Y %H:%M")
+    parts = [
+        '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8">',
+        '<meta name="viewport" content="width=device-width,initial-scale=1">',
+        '<title>Capa - O Jornal do Saber</title></head>',
+        '<body bgcolor="#F4EEDC" text="#211B13" link="#173D59" vlink="#60435A">',
+        '<center><font face="Georgia,Times New Roman" size="+2"><b>O JORNAL DO SABER</b></font>',
+        '<br><font size="2">ASTRONOMIA - CIENCIA - NATUREZA - TECNOLOGIA</font></center>',
+        '<hr color="#59452E" size="3">',
+        f'<p><b>EDICAO DIGITAL | {stamp}</b><br>Jornal leve para telas pequenas.',
+        ' Sem fotografias, scripts ou animacoes.</p>',
+        '<p><b>SUMARIO</b><br>',
+    ]
     for section in SECTIONS:
-        entries = items_by_section.get(section["id"], [])
-        parts.append(f'<a name="{section["id"]}"></a>')
-        parts.append(f'<font face="Georgia, Times New Roman" size="+2"><b>{section["name"]}</b></font>')
-        parts.append('<hr size="2" color="#4A3927">')
-        if not entries:
-            parts.append('<p><font size="2">Nenhuma manchete encontrada nesta atualização.</font></p>')
+        count = len(items_by_section.get(section["id"], []))
+        parts.append(
+            f'<a href="{section["file"]}">{section["name"]}</a> ({count})<br>'
+        )
+    parts.append(
+        '<a href="biblioteca.html">BIBLIOTECA DE LEITURA</a><br>'
+        '<a href="atlas.html">ATLAS EM TEXTO</a><br>'
+        '<a href="fontes.html">FONTES E METODO</a></p>'
+    )
+    parts.append('<hr><p><b>DESTAQUES DA EDICAO</b><br>')
+    parts.append(
+        'Escolha um caderno no sumario. Cada noticia abre uma pagina propria, '
+        'com resumo do feed, explicacao de contexto e link para a reportagem original.</p>'
+    )
+    parts.append(
+        '<hr color="#59452E"><center><font size="2">'
+        '<a href="index.html">CAPA</a> | <a href="biblioteca.html">BIBLIOTECA</a> '
+        '| <a href="fontes.html">FONTES</a></font></center></body></html>'
+    )
+    return "\n".join(parts) + "\n"
+
+
+def render_section(section, entries, updated=None):
+    updated = updated or local_now()
+    stamp = updated.strftime("%d/%m/%Y %H:%M")
+    parts = [
+        '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8">',
+        '<meta name="viewport" content="width=device-width,initial-scale=1">',
+        f'<title>{html.escape(section["name"])} - O Jornal do Saber</title></head>',
+        '<body bgcolor="#F4EEDC" text="#211B13" link="#173D59" vlink="#60435A">',
+        f'<center><font face="Georgia,Times New Roman" size="+2"><b>{html.escape(section["name"])}</b></font></center>',
+        '<hr color="#59452E" size="3">',
+        f'<p><b>EDICAO DIGITAL | {stamp}</b></p>',
+    ]
+    if not entries:
+        parts.append('<p>Nenhuma manchete foi encontrada nesta edicao.</p>')
+    else:
         for entry in entries:
             title = html.escape(entry["title"])
             url = html.escape(entry["url"], quote=True)
             source = html.escape(entry["source"])
             date = html.escape(entry["date"])
-            parts.append('<p><font face="Georgia, Times New Roman" size="+1"><b><a href="' + url + '">' + title + '</a></b></font><br>')
-            parts.append('<font face="Arial" size="2">' + source + ' | ' + date + '</font></p>')
-            parts.append('<hr size="1" color="#C5B99F">')
-            total += 1
-        search_url = BASE + '?' + urllib.parse.urlencode({"q": section["search"], "hl": "pt-BR", "gl": "BR", "ceid": "BR:pt-419"})
-        parts.append('<p><font size="2"><a href="' + html.escape(search_url, quote=True) + '">Abrir busca completa no Google Notícias</a></font></p>')
-    parts.append('<hr size="3" color="#4A3927">')
-    parts.append('<center><font face="Georgia, Times New Roman" size="+1"><b>FIM DA EDIÇÃO</b></font></center>')
-    parts.append('<center><font size="2">' + str(total) + ' manchetes | Página sem imagens e sem scripts</font></center>')
-    parts.append('<p><font size="2">Este jornal apresenta manchetes, fontes e links. A leitura completa acontece no site de cada publicação. As notícias são descobertas por buscas RSS do Google Notícias e filtradas por uma lista de fontes selecionadas.</font></p>')
-    parts.append('<p><font size="2"><b>Fontes monitoradas:</b> Agência FAPESP, Pesquisa FAPESP, NASA, ESA, ESO, Fiocruz, Reuters, Associated Press, BBC, Nature, Science e outras publicações de ciência.</font></p>')
-    parts.append('<center><font size="2"><a href="#topo">Voltar ao início</a> | <a href="">Recarregar jornal</a></font></center>')
-    parts.append('<center><font size="2">O JORNAL DO SABER - leitura leve para telas pequenas</font></center>')
-    parts.append('</body></html>')
+            parts.append(
+                '<p><font face="Georgia,Times New Roman" size="+1"><b>'
+                f'<a href="{url}">{title}</a></b></font><br>'
+                f'<font size="2">{source} | {date}</font></p>'
+            )
+    parts.append(
+        '<hr><center><font size="2"><a href="index.html">CAPA</a> '
+        '| <a href="biblioteca.html">BIBLIOTECA</a> '
+        '| <a href="fontes.html">FONTES</a></font></center></body></html>'
+    )
     return "\n".join(parts) + "\n"
 
 
@@ -268,8 +308,15 @@ def main():
         if errors:
             print("Avisos RSS: " + " | ".join(errors), file=sys.stderr)
 
+    output_dir = os.path.dirname(os.path.abspath(args.output))
+    os.makedirs(output_dir, exist_ok=True)
     with open(args.output, "w", encoding="utf-8", newline="\n") as f:
         f.write(page)
+    for section in SECTIONS:
+        section_output = os.path.join(output_dir, section["file"])
+        section_page = render_section(section, sections.get(section["id"], []))
+        with open(section_output, "w", encoding="utf-8", newline="\n") as f:
+            f.write(section_page)
     print(f"Pagina criada: {args.output} ({len(page.encode('utf-8'))} bytes)")
 
 
